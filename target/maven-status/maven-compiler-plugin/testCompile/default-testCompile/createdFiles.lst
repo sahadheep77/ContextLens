@@ -1,0 +1,3 @@
+com\contextlens\controller\ContextControllerTest.class
+com\contextlens\util\TestRepoMapBuilder.class
+com\contextlens\service\ContextBuilderTest.class
