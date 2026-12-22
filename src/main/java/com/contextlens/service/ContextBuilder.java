@@ -97,64 +97,17 @@ public class ContextBuilder {
             }
         }
 
-        int maxBudget = config.getMaxBundleChars();
-        int classCodeLength = (classContext != null && classContext.getSourceCode() != null)
-                ? classContext.getSourceCode().length()
-                : 0;
-
-        boolean truncated = false;
-
-        if (targetContext.getCode() != null && targetContext.getCode().length() > maxBudget) {
-            targetContext.setCode(targetContext.getCode().substring(0, maxBudget));
-            truncated = true;
-            droppedItems.add(new DroppedItem(targetSymbol.getId(), "TRUNCATED", 0));
-        }
-
-        int targetCodeLength = (targetContext.getCode() != null) ? targetContext.getCode().length() : 0;
-        int remainingBudget = Math.max(0, maxBudget - classCodeLength - targetCodeLength);
-
-        List<MethodContext> candidates = new ArrayList<>();
-        candidates.addAll(rawCallers);
-        candidates.addAll(rawCallees);
-
-        candidates.sort(Comparator
-            .comparingInt(MethodContext::getHopDistance)
-            .thenComparing(ctx -> "CALLER".equals(ctx.getDirection()) ? 0 : 1)
-        );
-
-        Set<String> keptMethodIds = new HashSet<>();
-
-        for (MethodContext candidate : candidates) {
-            if (candidate.isSignatureOnly() || candidate.getCode() == null) {
-                keptMethodIds.add(candidate.getMethodId());
-            } else {
-                int codeLength = candidate.getCode().length();
-                if (codeLength <= remainingBudget) {
-                    remainingBudget -= codeLength;
-                    keptMethodIds.add(candidate.getMethodId());
-                } else {
-                    droppedItems.add(new DroppedItem(
-                        candidate.getMethodId(),
-                        "DROPPED_SIZE_LIMIT",
-                        candidate.getHopDistance()
-                    ));
-                }
-            }
-        }
-
         List<MethodContext> finalCallers = new ArrayList<>();
-        for (MethodContext caller : rawCallers) {
-            if (keptMethodIds.contains(caller.getMethodId())) {
-                finalCallers.add(caller);
-            }
-        }
-
         List<MethodContext> finalCallees = new ArrayList<>();
-        for (MethodContext callee : rawCallees) {
-            if (keptMethodIds.contains(callee.getMethodId())) {
-                finalCallees.add(callee);
-            }
-        }
+        boolean truncated = applyBudget(
+                targetContext,
+                classContext,
+                rawCallers,
+                rawCallees,
+                finalCallers,
+                finalCallees,
+                droppedItems
+        );
 
         BundleMetadata metadata = buildMetadata(targetSymbol);
 
@@ -202,6 +155,73 @@ public class ContextBuilder {
         }
 
         return ctx;
+    }
+
+    private boolean applyBudget(MethodContext targetContext,
+                                ClassContext classContext,
+                                List<MethodContext> rawCallers,
+                                List<MethodContext> rawCallees,
+                                List<MethodContext> finalCallers,
+                                List<MethodContext> finalCallees,
+                                List<DroppedItem> droppedItems) {
+        int maxBudget = config.getMaxBundleChars();
+        int classCodeLength = (classContext != null && classContext.getSourceCode() != null)
+                ? classContext.getSourceCode().length()
+                : 0;
+
+        boolean truncated = false;
+
+        if (targetContext.getCode() != null && targetContext.getCode().length() > maxBudget) {
+            targetContext.setCode(targetContext.getCode().substring(0, maxBudget));
+            truncated = true;
+            droppedItems.add(new DroppedItem(targetContext.getMethodId(), "TRUNCATED", 0));
+        }
+
+        int targetCodeLength = (targetContext.getCode() != null) ? targetContext.getCode().length() : 0;
+        int remainingBudget = Math.max(0, maxBudget - classCodeLength - targetCodeLength);
+
+        List<MethodContext> candidates = new ArrayList<>();
+        candidates.addAll(rawCallers);
+        candidates.addAll(rawCallees);
+
+        candidates.sort(Comparator
+                .comparingInt(MethodContext::getHopDistance)
+                .thenComparing(ctx -> "CALLER".equals(ctx.getDirection()) ? 0 : 1)
+        );
+
+        Set<String> keptMethodIds = new HashSet<>();
+
+        for (MethodContext candidate : candidates) {
+            if (candidate.isSignatureOnly() || candidate.getCode() == null) {
+                keptMethodIds.add(candidate.getMethodId());
+            } else {
+                int codeLength = candidate.getCode().length();
+                if (codeLength <= remainingBudget) {
+                    remainingBudget -= codeLength;
+                    keptMethodIds.add(candidate.getMethodId());
+                } else {
+                    droppedItems.add(new DroppedItem(
+                            candidate.getMethodId(),
+                            "DROPPED_SIZE_LIMIT",
+                            candidate.getHopDistance()
+                    ));
+                }
+            }
+        }
+
+        for (MethodContext caller : rawCallers) {
+            if (keptMethodIds.contains(caller.getMethodId())) {
+                finalCallers.add(caller);
+            }
+        }
+
+        for (MethodContext callee : rawCallees) {
+            if (keptMethodIds.contains(callee.getMethodId())) {
+                finalCallees.add(callee);
+            }
+        }
+
+        return truncated;
     }
 
     private MethodContext buildExternalMethodContext(String externalId, int hopDistance,
