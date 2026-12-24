@@ -14,6 +14,7 @@ public class SourceReader {
         Path path = Paths.get(absoluteFilePath);
         List<String> allLines = Files.readAllLines(path);
 
+        // TODO: Validate startLine >= 1, startLine <= endLine, and startLine <= allLines.size() before subList.
         int fromIndex = startLine - 1;
         int toIndex = Math.min(endLine, allLines.size());
 

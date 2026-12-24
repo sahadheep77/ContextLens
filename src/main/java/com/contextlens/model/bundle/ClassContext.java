@@ -7,6 +7,7 @@ public class ClassContext {
     private String classId;
     private String className;
     private List<String> fields;
+    // TODO: Remove unused methods field (and its getter/setter) so JSON doesn't emit "methods": null.
     private List<MethodContext> methods;
     private List<String> methodSignatures;
     private String sourceCode;
