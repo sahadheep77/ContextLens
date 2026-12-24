@@ -18,8 +18,10 @@ public class RepoMapLoader {
         this.config = config;
         this.objectMapper = objectMapper;
     }
-
+    // TODO: Check repoMap != null and repoMap.getRepoRoot()
+    // is not null/blank before calling new File(...)
     public RepoMap load() throws IOException {
+        // TODO: Check config.getRepoMapPath() is not null/blank before calling new File(...).
         File jsonFile = new File(config.getRepoMapPath());
 
         if (!jsonFile.exists() || !jsonFile.isFile()) {

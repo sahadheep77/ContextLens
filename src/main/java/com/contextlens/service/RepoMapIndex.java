@@ -5,7 +5,7 @@ import com.contextlens.model.repomaps.FileEntry;
 import com.contextlens.model.repomaps.RepoMap;
 import com.contextlens.model.repomaps.Symbol;
 import org.springframework.stereotype.Component;
-
+import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.util.*;
@@ -19,9 +19,10 @@ public class RepoMapIndex {
     private final Map<String, FileEntry> fileBySymbolId = new HashMap<>();
     private final Map<String, Set<String>> calleesOf = new HashMap<>();
     private final Map<String, Set<String>> callersOf = new HashMap<>();
-
+    private final Map<String, Set<String>> methodIdsByShortKey = new HashMap<>();
     private String repoRoot;
 
+    @Autowired
     public RepoMapIndex(RepoMapLoader loader) {
         this.loader = loader;
     }
@@ -49,13 +50,26 @@ public class RepoMapIndex {
         fileBySymbolId.clear();
         calleesOf.clear();
         callersOf.clear();
+        methodIdsByShortKey.clear();
 
         if (repoMap.getFiles() != null) {
             for (FileEntry file : repoMap.getFiles()) {
-                if (file.getSymbols() != null) {
-                    for (Symbol symbol : file.getSymbols()) {
-                        symbolById.put(symbol.getId(), symbol);
-                        fileBySymbolId.put(symbol.getId(), file);
+                if (file == null || file.getSymbols() == null) {
+                    continue;
+                }
+                if (file.getPath() != null) {
+                    file.setPath(file.getPath().replace('\\', '/'));
+                }
+                for (Symbol symbol : file.getSymbols()) {
+                    if (symbol == null || symbol.getId() == null || symbol.getId().isBlank()) {
+                        continue;
+                    }
+                    symbolById.put(symbol.getId(), symbol);
+                    fileBySymbolId.put(symbol.getId(), file);
+                    if ("method".equals(symbol.getKind())) {
+                        methodIdsByShortKey
+                                .computeIfAbsent(shortKey(symbol.getId()), k -> new LinkedHashSet<>())
+                                .add(symbol.getId());
                     }
                 }
             }
@@ -63,22 +77,23 @@ public class RepoMapIndex {
 
         if (repoMap.getCallGraph() != null) {
             for (CallEdge edge : repoMap.getCallGraph()) {
-                if (edge.getCaller() != null && edge.getCallee() != null) {
+                if (edge != null
+                        && edge.getCaller() != null && !edge.getCaller().isBlank()
+                        && edge.getCallee() != null && !edge.getCallee().isBlank()) {
                     calleesOf
-                        .computeIfAbsent(edge.getCaller(), k -> new LinkedHashSet<>())
-                        .add(edge.getCallee());
+                            .computeIfAbsent(edge.getCaller(), k -> new LinkedHashSet<>())
+                            .addAll(resolveCalleeIds(edge.getCallee()));
                 }
             }
         }
 
         for (Symbol symbol : symbolById.values()) {
             if ("method".equals(symbol.getKind()) && symbol.getCalls() != null) {
-                Set<String> existingCallees = calleesOf.getOrDefault(symbol.getId(), Collections.emptySet());
                 for (String calleeId : symbol.getCalls()) {
-                    if (!existingCallees.contains(calleeId)) {
+                    if (calleeId != null && !calleeId.isBlank()) {
                         calleesOf
-                            .computeIfAbsent(symbol.getId(), k -> new LinkedHashSet<>())
-                            .add(calleeId);
+                                .computeIfAbsent(symbol.getId(), k -> new LinkedHashSet<>())
+                                .addAll(resolveCalleeIds(calleeId));
                     }
                 }
             }
@@ -88,8 +103,8 @@ public class RepoMapIndex {
             String caller = entry.getKey();
             for (String callee : entry.getValue()) {
                 callersOf
-                    .computeIfAbsent(callee, k -> new LinkedHashSet<>())
-                    .add(caller);
+                        .computeIfAbsent(callee, k -> new LinkedHashSet<>())
+                        .add(caller);
             }
         }
     }
@@ -103,11 +118,11 @@ public class RepoMapIndex {
     }
 
     public Set<String> getCallees(String methodId) {
-        return calleesOf.getOrDefault(methodId, Collections.emptySet());
+        return Collections.unmodifiableSet(calleesOf.getOrDefault(methodId, Collections.emptySet()));
     }
 
     public Set<String> getCallers(String methodId) {
-        return callersOf.getOrDefault(methodId, Collections.emptySet());
+        return Collections.unmodifiableSet(callersOf.getOrDefault(methodId, Collections.emptySet()));
     }
 
     public String getRepoRoot() {
@@ -116,5 +131,21 @@ public class RepoMapIndex {
 
     public boolean hasSymbol(String id) {
         return symbolById.containsKey(id);
+    }
+
+    private String shortKey(String id) {
+        int parenIndex = id.indexOf('(');
+        return parenIndex >= 0 ? id.substring(0, parenIndex) : id;
+    }
+
+    private Set<String> resolveCalleeIds(String calleeId) {
+        if (symbolById.containsKey(calleeId)) {
+            return Set.of(calleeId);
+        }
+        Set<String> matches = methodIdsByShortKey.get(calleeId);
+        if (matches != null && !matches.isEmpty()) {
+            return matches;
+        }
+        return Set.of(calleeId);
     }
 }

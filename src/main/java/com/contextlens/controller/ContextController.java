@@ -26,6 +26,7 @@ public class ContextController {
             throw new IllegalArgumentException("depth must be >= 0, got: " + depth);
         }
 
+        // TODO: Remove manual .replace("%23", "#") — Spring already URL-decodes @RequestParam (update ContextControllerTest to use real %23).
         String normalizedTarget = target;
         if (normalizedTarget != null && normalizedTarget.contains("%23")) {
             normalizedTarget = normalizedTarget.replace("%23", "#");

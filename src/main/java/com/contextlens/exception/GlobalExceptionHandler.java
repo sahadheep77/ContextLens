@@ -28,8 +28,10 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
+    // TODO: Add handler for MethodArgumentTypeMismatchException returning 400 (e.g. depth=abc).
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneral(Exception ex) {
+        // TODO: Return a generic message on 500 instead of leaking raw ex.getMessage().
         return buildError(HttpStatus.INTERNAL_SERVER_ERROR, ex.getMessage());
     }
 
