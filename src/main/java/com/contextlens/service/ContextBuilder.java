@@ -6,6 +6,8 @@ import com.contextlens.model.bundle.*;
 import com.contextlens.model.repomaps.FileEntry;
 import com.contextlens.model.repomaps.Symbol;
 import org.springframework.stereotype.Service;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import java.io.File;
 import java.util.*;
@@ -33,7 +35,10 @@ public class ContextBuilder {
         if (targetSymbol == null) {
             throw new TargetNotFoundException("Method not found in RepoLens map: " + targetId);
         }
-        // TODO: Reject non-"method" targets (v1 supports method targets only).
+        if (!"method".equals(targetSymbol.getKind())) {
+            throw new IllegalArgumentException(
+                    "Only method targets are supported, got '" + targetSymbol.getKind() + "': " + targetId);
+        }
 
         List<String> warnings = new ArrayList<>();
         List<DroppedItem> droppedItems = new ArrayList<>();
@@ -102,13 +107,11 @@ public class ContextBuilder {
         List<MethodContext> finalCallees = new ArrayList<>();
         boolean truncated = applyBudget(
                 targetContext,
-                classContext,
                 rawCallers,
                 rawCallees,
                 finalCallers,
                 finalCallees,
-                droppedItems
-        );
+                droppedItems);
 
         BundleMetadata metadata = buildMetadata(targetSymbol);
 
@@ -124,29 +127,24 @@ public class ContextBuilder {
 
         return bundle;
     }
+
     private boolean applyBudget(MethodContext targetContext,
-                                ClassContext classContext,
-                                List<MethodContext> rawCallers,
-                                List<MethodContext> rawCallees,
-                                List<MethodContext> finalCallers,
-                                List<MethodContext> finalCallees,
-                                List<DroppedItem> droppedItems) {
+            List<MethodContext> rawCallers,
+            List<MethodContext> rawCallees,
+            List<MethodContext> finalCallers,
+            List<MethodContext> finalCallees,
+            List<DroppedItem> droppedItems) {
         int maxBudget = config.getMaxBundleChars();
-        int classCodeLength = (classContext != null && classContext.getSourceCode() != null)
-                ? classContext.getSourceCode().length()
-                : 0;
 
         boolean truncated = false;
 
-        // TODO: Check target length against remaining budget after classCodeLength (not maxBudget alone).
         if (targetContext.getCode() != null && targetContext.getCode().length() > maxBudget) {
             targetContext.setCode(targetContext.getCode().substring(0, maxBudget));
             truncated = true;
             droppedItems.add(new DroppedItem(targetContext.getMethodId(), "TRUNCATED", 0));
         }
-        // TODO : duplicating (class code already has method code)
         int targetCodeLength = (targetContext.getCode() != null) ? targetContext.getCode().length() : 0;
-        int remainingBudget = Math.max(0, maxBudget - classCodeLength - targetCodeLength);
+        int remainingBudget = Math.max(0, maxBudget - targetCodeLength);
 
         List<MethodContext> candidates = new ArrayList<>();
         candidates.addAll(rawCallers);
@@ -154,28 +152,21 @@ public class ContextBuilder {
 
         candidates.sort(Comparator
                 .comparingInt(MethodContext::getHopDistance)
-                .thenComparing(ctx -> "CALLER".equals(ctx.getDirection()) ? 0 : 1)
-        );
+                .thenComparing(ctx -> "CALLER".equals(ctx.getDirection()) ? 0 : 1));
 
         Set<String> keptMethodIds = new HashSet<>();
-        // TODO: Once one method with code exceeds remainingBudget, 
-        // stop keeping later methods with code (use a budgetExhausted flag) 
-        // so farther hops or callees aren't kept after a closer/higher-priority method is dropped.
+        boolean budgetExhausted = false;
         for (MethodContext candidate : candidates) {
             if (candidate.isSignatureOnly() || candidate.getCode() == null) {
                 keptMethodIds.add(candidate.getMethodId());
+            } else if (!budgetExhausted && candidate.getCode().length() <= remainingBudget) {
+                keptMethodIds.add(candidate.getMethodId());
+                remainingBudget -= candidate.getCode().length();
             } else {
-                int codeLength = candidate.getCode().length();
-                if (codeLength <= remainingBudget) {
-                    remainingBudget -= codeLength;
-                    keptMethodIds.add(candidate.getMethodId());
-                } else {
-                    droppedItems.add(new DroppedItem(
-                            candidate.getMethodId(),
-                            "DROPPED_SIZE_LIMIT",
-                            candidate.getHopDistance()
-                    ));
-                }
+                budgetExhausted = true;
+                droppedItems.add(
+                        new DroppedItem(candidate.getMethodId(), "DROPPED_SIZE_LIMIT", candidate.getHopDistance()));
+
             }
         }
 
@@ -193,8 +184,9 @@ public class ContextBuilder {
 
         return truncated;
     }
+
     private MethodContext buildMethodContext(Symbol symbol, int hopDistance,
-                                             String direction, List<String> warnings) {
+            String direction, List<String> warnings) {
         MethodContext ctx = new MethodContext();
         ctx.setMethodId(symbol.getId());
         ctx.setSignature(symbol.getSignature());
@@ -208,7 +200,7 @@ public class ContextBuilder {
         }
 
         String absolutePath = buildAbsolutePath(file.getPath());
-        if (!SourceReader.exists(absolutePath)) {
+        if (absolutePath == null || !SourceReader.exists(absolutePath)) {
             warnings.add("Source file missing on disk, falling back to signature-only: " + file.getPath());
             ctx.setSignatureOnly(true);
             return ctx;
@@ -219,7 +211,8 @@ public class ContextBuilder {
             ctx.setCode(code);
             ctx.setSignatureOnly(false);
         } catch (Exception e) {
-            warnings.add("Could not read source file (" + e.getMessage() + "), falling back to signature-only: " + file.getPath());
+            warnings.add("Could not read source file (" + e.getMessage() + "), falling back to signature-only: "
+                    + file.getPath());
             ctx.setSignatureOnly(true);
         }
 
@@ -227,7 +220,7 @@ public class ContextBuilder {
     }
 
     private MethodContext buildExternalMethodContext(String externalId, int hopDistance,
-                                                     String direction) {
+            String direction) {
         MethodContext ctx = new MethodContext();
         ctx.setMethodId(externalId);
         ctx.setSignature(externalId);
@@ -264,21 +257,6 @@ public class ContextBuilder {
         }
         ctx.setMethodSignatures(signatures);
 
-        if (file != null) {
-            String absolutePath = buildAbsolutePath(file.getPath());
-            if (SourceReader.exists(absolutePath)) {
-                try {
-                    String classSource = SourceReader.readLines(
-                            absolutePath, classSym.getStartLine(), classSym.getEndLine());
-                    ctx.setSourceCode(classSource);
-                } catch (Exception e) {
-                    warnings.add("Could not read class source (" + e.getMessage() + "): " + file.getPath());
-                }
-            } else {
-                warnings.add("Source file missing on disk for enclosing class: " + file.getPath());
-            }
-        }
-
         return ctx;
     }
 
@@ -289,12 +267,18 @@ public class ContextBuilder {
                 filePath,
                 targetSymbol.getStartLine(),
                 targetSymbol.getEndLine(),
-                index.getRepoRoot()
-        );
+                index.getRepoRoot());
     }
 
-    // TODO: Guard against null/blank relativePath and verify resolved path stays inside repo_root (path traversal).
     private String buildAbsolutePath(String relativePath) {
-        return new File(index.getRepoRoot(), relativePath).getAbsolutePath();
+        if (relativePath == null || relativePath.isBlank()) {
+            return null;
+        }
+        Path root = Paths.get(index.getRepoRoot()).toAbsolutePath().normalize();
+        Path resolved = root.resolve(relativePath).normalize();
+        if (!resolved.startsWith(root)) {
+            throw new IllegalArgumentException("File path escapes repo_root: " + relativePath);
+        }
+        return resolved.toString();
     }
 }

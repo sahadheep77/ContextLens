@@ -14,6 +14,7 @@ import org.mockito.Mockito;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.net.URI;
 import java.util.Collections;
 
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -55,9 +56,7 @@ class ContextControllerTest {
 
         Mockito.when(contextBuilder.getContext(eq(targetId), eq(2))).thenReturn(bundle);
 
-        mockMvc.perform(get("/context")
-                .param("target", "com.example.service.OrderService%23processOrder(Long)")
-                .param("depth", "2"))
+        mockMvc.perform(get(URI.create("/context?target=com.example.service.OrderService%23processOrder(Long)&depth=2")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.targetMethod.methodId").value(targetId));
     }
@@ -105,5 +104,25 @@ class ContextControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.error").value("Not Found"));
+    }
+
+    @Test
+    @DisplayName("GET /context with non-numeric depth returns 400 Bad Request")
+    void testNonNumericDepthReturns400() throws Exception {
+        mockMvc.perform(get("/context")
+                .param("target", "com.example.service.OrderService#processOrder(Long)")
+                .param("depth", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"));
+    }
+
+    @Test
+    @DisplayName("GET /context without target returns 400 Bad Request")
+    void testMissingTargetReturns400() throws Exception {
+        mockMvc.perform(get("/context"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"));
     }
 }

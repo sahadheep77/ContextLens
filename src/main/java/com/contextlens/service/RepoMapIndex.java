@@ -45,7 +45,9 @@ public class RepoMapIndex {
             throw new IllegalArgumentException("repoMap must not be null");
         }
 
-        this.repoRoot = repoMap.getRepoRoot();
+        this.repoRoot = repoMap.getRepoRoot() != null
+                ? repoMap.getRepoRoot().replace('\\', '/')
+                : null;
         symbolById.clear();
         fileBySymbolId.clear();
         calleesOf.clear();

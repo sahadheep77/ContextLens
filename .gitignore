@@ -3,5 +3,6 @@ target/
 *.iml
 *.log
 *.dumpstream
+repolens.json
 .DS_Store
 Thumbs.db

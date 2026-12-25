@@ -18,21 +18,30 @@ public class RepoMapLoader {
         this.config = config;
         this.objectMapper = objectMapper;
     }
-    // TODO: Check repoMap != null and repoMap.getRepoRoot()
-    // is not null/blank before calling new File(...)
+
     public RepoMap load() throws IOException {
-        // TODO: Check config.getRepoMapPath() is not null/blank before calling new File(...).
-        File jsonFile = new File(config.getRepoMapPath());
+        String repoMapPath = config.getRepoMapPath();
+        if (repoMapPath == null || repoMapPath.isBlank()) {
+            throw new IllegalStateException("RepoLens JSON file path not configured");
+        }
+        File jsonFile = new File(repoMapPath);
 
         if (!jsonFile.exists() || !jsonFile.isFile()) {
-            throw new IOException("RepoLens JSON file not found: " + config.getRepoMapPath());
+            throw new IOException("RepoLens JSON file not found: " + repoMapPath);
         }
 
         RepoMap repoMap = objectMapper.readValue(jsonFile, RepoMap.class);
+        if (repoMap == null) {
+            throw new IllegalStateException("repoLens JSON is empty or null : " + repoMapPath);
+        }
+        String repoRootPath = repoMap.getRepoRoot();
+        if (repoRootPath == null || repoRootPath.isBlank()) {
+            throw new IllegalStateException("repo_root is not present in RepoLens JSON : " + repoMapPath);
+        }
 
-        File repoRoot = new File(repoMap.getRepoRoot());
+        File repoRoot = new File(repoRootPath);
         if (!repoRoot.exists() || !repoRoot.isDirectory()) {
-            throw new IllegalStateException("repo_root in RepoLens JSON does not exist on disk: " + repoMap.getRepoRoot());
+            throw new IllegalStateException("repo_root in RepoLens JSON does not exist on disk: " + repoRootPath);
         }
 
         return repoMap;

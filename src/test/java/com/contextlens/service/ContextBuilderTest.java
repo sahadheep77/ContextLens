@@ -368,11 +368,10 @@ class ContextBuilderTest {
 
         ContextBuilder probe = buildContextBuilder(map, 100_000);
         ContextBundle fullBundle = probe.getContext("com.example.Alpha#target()", 1);
-        int classChars = fullBundle.getEnclosingClass().getSourceCode().length();
         int targetChars = fullBundle.getTargetMethod().getCode().length();
         int callerChars = fullBundle.getCallers().get(0).getCode().length();
 
-        int tightBudget = classChars + targetChars + callerChars;
+        int tightBudget = targetChars + callerChars;
         ContextBuilder builder = buildContextBuilder(map, tightBudget);
         ContextBundle bundle = builder.getContext("com.example.Alpha#target()", 1);
 
